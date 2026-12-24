@@ -53,7 +53,7 @@ MODULES_NAME="Kernel_Modules-Magisk"
 TOOLCHAIN_DIR="$HOME/Git/Clang"
 
 # Clang version Setup
-CLANG_VERSION=clang-r547379
+CLANG_VERSION="${CLANG_VERSION:-clang-r547379}"
 CLANG_DIR="$TOOLCHAIN_DIR/$CLANG_VERSION"
 CLANG_BINARY="$CLANG_DIR/bin/clang"
 
@@ -303,8 +303,8 @@ setup_env(){
 
 clone_clang() {
     log_section "Cloning Clang Function Start"
-    if ! [ -d "$CLANG_DIR" ]; then
-        echo -e "${yellow}⚠️  Clang directory not found:${nocol} $CLANG_DIR"
+    if ! [ -x "$CLANG_BINARY" ]; then
+        echo -e "${yellow}⚠️  Clang binary not found:${nocol} $CLANG_BINARY"
         if [[ "${CI:-0}" != "true" ]]; then
             read -p "Press ENTER to clone to this path, or Ctrl+C to abort and edit the script to configure correct cloning directory: "
         fi
@@ -1219,5 +1219,10 @@ main() {
     Final_CLEANUP
 }
 
-# Invoke main
-main
+# Let CI cache the complete toolchain before starting the kernel build.
+if [[ "${1:-}" == "--prepare-clang" ]]; then
+    clone_clang
+    "$CLANG_BINARY" --version
+else
+    main
+fi

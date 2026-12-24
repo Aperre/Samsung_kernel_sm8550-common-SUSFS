@@ -29,6 +29,7 @@ jobs:
       FINAL_KERNEL_ZIP: ${{ inputs.zip_name || format('S918B-Kernel-{0}.zip', github.sha) }}
       CCACHE_DIR: /home/runner/.cache/ccache
       CCACHE_MAXSIZE: 5G
+      CLANG_VERSION: clang-r547379
       ADD_TIMESTAMP_TO_ZIP: 0
       CI: true
 
@@ -68,13 +69,15 @@ jobs:
             zip \
             zstd
 
-      - name: Cache ccache
-        uses: actions/cache@v5
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('build.sh', 'arch/arm64/configs/gki_defconfig') }}
+          # Each attempt can add objects, even on a rebuild of the same commit.
+          key: ccache-${{ runner.os }}-${{ env.CLANG_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ccache-${{ runner.os }}-${{ hashFiles('build.sh', 'arch/arm64/configs/gki_defconfig') }}-
+            ccache-${{ runner.os }}-${{ env.CLANG_VERSION }}-
             ccache-${{ runner.os }}-
 
       - name: Add swap
@@ -88,13 +91,25 @@ jobs:
 
           free -h
 
-      - name: Cache Android clang
-        uses: actions/cache@v5
+      - name: Restore Android Clang
+        id: clang
+        uses: actions/cache/restore@v5
         with:
-          path: ~/Git/Clang/clang-r547379
-          key: android-clang-r547379-linux-x86
+          path: ~/Git/Clang/${{ env.CLANG_VERSION }}
+          key: android-${{ env.CLANG_VERSION }}-linux-x86
+
+      - name: Prepare Android Clang
+        run: bash ./build.sh --prepare-clang
+
+      - name: Save Android Clang
+        if: steps.clang.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Git/Clang/${{ env.CLANG_VERSION }}
+          key: ${{ steps.clang.outputs.cache-primary-key }}
 
       - name: Build
+        id: build
         run: |
           # Keep build.sh failures visible when piping output through tee.
           set -o pipefail
@@ -105,7 +120,21 @@ jobs:
 
           ./build.sh 2>&1 | tee build.log
 
+      - name: Check ccache statistics
+        id: stats
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        run: |
           ccache --show-stats || true
+          if ccache --print-stats | grep -E '^local_storage_write[[:space:]]+[1-9]'; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save updated ccache
+        if: ${{ !cancelled() && steps.stats.outputs.updated == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Verify kernel ZIP
         run: |
@@ -238,7 +267,7 @@ jobs:
 
           ### Toolchain
 
-          - Clang: clang-r547379
+          - Clang: ${CLANG_VERSION}
           - Architecture: arm64
 
           ### Checksums
