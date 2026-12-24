@@ -800,7 +800,18 @@ SUSFS_Patch() {
         echo -e "${yellow}Copying SUSFS filesystem and headers…${nocol}"
         cp susfs4ksu/kernel_patches/fs/* fs/
         cp susfs4ksu/kernel_patches/include/linux/* include/linux/
-        
+
+        # SUSFS v2.4.0 omits the rate-limited macros when logging is disabled.
+        # Add fallbacks after the logging block so upstream definitions win.
+        sed -i '/^#define SUSFS_LOGI(/,/^#endif/ {
+            /^#endif/a\
+#ifndef SUSFS_LOGI_RL\
+#define SUSFS_LOGI_RL(fmt, ...) do { } while (0)\
+#endif\
+#ifndef SUSFS_LOGE_RL\
+#define SUSFS_LOGE_RL(fmt, ...) do { } while (0)\
+#endif
+        }' fs/susfs.c
 
         # 3) Copy the actual patch file
         echo -e "${yellow}Copying SUSFS patch file…${nocol}"
